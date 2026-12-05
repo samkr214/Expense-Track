@@ -1,4 +1,3 @@
-
 jest.mock("./database", () => ({
   get: jest.fn(),
   all: jest.fn(),
@@ -24,12 +23,6 @@ beforeEach(() => {
     callback(null, null);
   });
 });
-
-
-
-
-// const request = require("supertest");
-// const app = require("./server");
 
 describe("ExpenseTrack API", () => {
   test("GET / should return API running message", async () => {
@@ -70,16 +63,12 @@ describe("ExpenseTrack API", () => {
     );
   });
 
-  test("GET /verify-email should reject missing token", async () => {
-    const response = await request(app)
-      .get("/verify-email");
+  test("GET /verify-email should return 404 when verification is disabled", async () => {
+    const response = await request(app).get("/verify-email");
 
-    expect(response.statusCode).toBe(400);
-    expect(response.body.message).toBe(
-      "Verification token is required"
-    );
+    expect(response.statusCode).toBe(404);
   });
-  
+
   test("GET /expenses should reject requests without token", async () => {
     const response = await request(app).get("/expenses");
 
@@ -201,7 +190,7 @@ describe("ExpenseTrack API", () => {
     );
   });
 
-  test("POST /login should reject unverified account", async () => {
+  test("POST /login should allow login for an unverified account", async () => {
     const bcrypt = require("bcryptjs");
     const hashedPassword = await bcrypt.hash("password123", 10);
 
@@ -222,10 +211,9 @@ describe("ExpenseTrack API", () => {
         password: "password123"
       });
 
-    expect(response.statusCode).toBe(403);
-    expect(response.body.message).toBe(
-      "Please verify your email before logging in"
-    );
+    expect(response.statusCode).toBe(200);
+    expect(response.body.message).toBe("Login successful");
+    expect(response.body.token).toBeDefined();
   });
 
   test("POST /reset-password should reject invalid token", async () => {
@@ -240,14 +228,6 @@ describe("ExpenseTrack API", () => {
     expect(response.body.message).toBe(
       "Invalid reset token"
     );
-    
-const createTestToken = () =>
-  jwt.sign(
-    { id: 1, email: "test@example.com" },
-    process.env.JWT_SECRET,
-    { expiresIn: "1h" }
-  );
-
   });
 
   test("POST /categories should reject missing category name", async () => {
@@ -710,109 +690,90 @@ const createTestToken = () =>
     expect(response.body.message).toBe("Database error");
   });
 
-test("POST /register should register a new user successfully", async () => {
-  db.get.mockImplementationOnce((sql, params, callback) => {
-    callback(null, null);
-  });
-
-  db.run.mockImplementationOnce(function (sql, params, callback) {
-    this.lastID = 101;
-    callback.call(this, null);
-  });
-
-  const response = await request(app)
-    .post("/register")
-    .send({
-      name: "Test User",
-      email: "newuser@example.com",
-      password: "password123"
+  test("POST /register should register a new user successfully", async () => {
+    db.get.mockImplementationOnce((sql, params, callback) => {
+      callback(null, null);
     });
 
-  expect(response.statusCode).toBe(201);
-  expect(response.body.message).toBe(
-    "Registration successful. Verify your email."
-  );
-  expect(response.body.userId).toBe(101);
-});
-
-test("GET /verify-email should verify email successfully", async () => {
-  db.get.mockImplementationOnce((sql, params, callback) => {
-    callback(null, {
-      id: 1,
-      verificationTokenExpires: Date.now() + 60000
-    });
-  });
-
-  db.run.mockImplementationOnce(function (sql, params, callback) {
-    callback.call(this, null);
-  });
-
-  const response = await request(app)
-    .get("/verify-email")
-    .query({ token: "valid-test-token" });
-
-  expect(response.statusCode).toBe(200);
-  expect(response.body.message).toBe("Email verified successfully");
-});
-
-test("GET /verify-email should handle database error", async () => {
-  db.get.mockImplementationOnce((sql, params, callback) => {
-    callback(new Error("Database failure"), null);
-  });
-
-  const response = await request(app)
-    .get("/verify-email")
-    .query({ token: "valid-test-token" });
-
-  expect(response.statusCode).toBe(500);
-  expect(response.body.message).toBe("Database error");
-});
-
-test("POST /forgot-password should generate reset token successfully", async () => {
-  db.get.mockImplementationOnce((sql, params, callback) => {
-    callback(null, {
-      id: 1,
-      email: "test@example.com"
-    });
-  });
-
-  db.run.mockImplementationOnce(function (sql, params, callback) {
-    callback.call(this, null);
-  });
-
-  const response = await request(app)
-    .post("/forgot-password")
-    .send({
-      email: "test@example.com"
+    db.run.mockImplementationOnce(function (sql, params, callback) {
+      this.lastID = 101;
+      callback.call(this, null);
     });
 
-  expect(response.statusCode).toBe(200);
-  expect(response.body.message).toBe(
-    "If the account exists, a reset link has been generated"
-  );
-});
+    const response = await request(app)
+      .post("/register")
+      .send({
+        name: "Test User",
+        email: "newuser@example.com",
+        password: "password123"
+      });
 
-test("POST /reset-password should reset password successfully", async () => {
-  db.get.mockImplementationOnce((sql, params, callback) => {
-    callback(null, {
-      id: 1,
-      resetTokenExpires: Date.now() + 60000
-    });
+    expect(response.statusCode).toBe(201);
+    expect(response.body.message).toBe("Registration successful.");
+    expect(response.body.userId).toBe(101);
   });
 
-  db.run.mockImplementationOnce(function (sql, params, callback) {
-    callback.call(this, null);
+  test("GET /verify-email should ignore a token when verification is disabled", async () => {
+    const response = await request(app)
+      .get("/verify-email")
+      .query({ token: "valid-test-token" });
+
+    expect(response.statusCode).toBe(404);
   });
 
-  const response = await request(app)
-    .post("/reset-password")
-    .send({
-      token: "valid-reset-token",
-      newPassword: "newpassword123"
+  test("GET /verify-email should not query database when verification is disabled", async () => {
+    const response = await request(app)
+      .get("/verify-email")
+      .query({ token: "valid-test-token" });
+
+    expect(response.statusCode).toBe(404);
+    expect(db.get).not.toHaveBeenCalled();
+  });
+
+  test("POST /forgot-password should generate reset token successfully", async () => {
+    db.get.mockImplementationOnce((sql, params, callback) => {
+      callback(null, {
+        id: 1,
+        email: "test@example.com"
+      });
     });
 
-  expect(response.statusCode).toBe(200);
-  expect(response.body.message).toBe("Password reset successful");
-});
+    db.run.mockImplementationOnce(function (sql, params, callback) {
+      callback.call(this, null);
+    });
 
+    const response = await request(app)
+      .post("/forgot-password")
+      .send({
+        email: "test@example.com"
+      });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.message).toBe(
+      "If the account exists, a reset link has been generated"
+    );
+  });
+
+  test("POST /reset-password should reset password successfully", async () => {
+    db.get.mockImplementationOnce((sql, params, callback) => {
+      callback(null, {
+        id: 1,
+        resetTokenExpires: Date.now() + 60000
+      });
+    });
+
+    db.run.mockImplementationOnce(function (sql, params, callback) {
+      callback.call(this, null);
+    });
+
+    const response = await request(app)
+      .post("/reset-password")
+      .send({
+        token: "valid-reset-token",
+        newPassword: "newpassword123"
+      });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.message).toBe("Password reset successful");
+  });
 });
